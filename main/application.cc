@@ -36,8 +36,9 @@
 
 // 续接退避：500ms 起翻倍，封顶 30 秒。服务端反复挂断时按这个节奏重连，
 // 不至于把重连打成攻击，也不至于让用户觉得已经待机了。
-// 用户明确说「退下吧/待机/休息吧」这类收尾指令；带问号或在问意思时不算
-static bool IsStandbyCommand(const char* text)
+// 待机/告别统一判断：用户语音和小智回复共用同一份关键词表。
+// 带问号或在问意思时不算，避免「退下是什么意思」「怎么退出」被误判。
+static bool IsFarewellPhrase(const char* text)
 {
     if (text == nullptr || *text == '\0') {
         return false;
@@ -46,8 +47,15 @@ static bool IsStandbyCommand(const char* text)
         strstr(text, "吗") || strstr(text, "？") || strstr(text, "?")) {
         return false;
     }
-    return strstr(text, "退下") != nullptr || strstr(text, "待机") != nullptr ||
-           strstr(text, "先休息") != nullptr || strstr(text, "去休息") != nullptr;
+    static const char* const kFarewellWords[] = {
+        "退下", "待机", "先休息", "去休息", "拜拜", "再见", "退出",
+    };
+    for (const char* word : kFarewellWords) {
+        if (strstr(text, word) != nullptr) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static int64_t ResumeBackoffUs(int fails)
@@ -682,8 +690,7 @@ void Application::Start()
             } else if (strcmp(state->valuestring, "sentence_start") == 0) {
                 auto text = cJSON_GetObjectItem(root, "text");
                 if (cJSON_IsString(text)) {
-                    if (strstr(text->valuestring, "我退下") != nullptr ||
-                        strstr(text->valuestring, "先退下") != nullptr) {
+                    if (IsFarewellPhrase(text->valuestring)) {
                         assistant_farewell_text_ = true;
                     }
                     ESP_LOGI(TAG, "<< %s", text->valuestring);
@@ -698,7 +705,7 @@ void Application::Start()
                 last_activity_us_ = esp_timer_get_time();
                 last_real_turn_us_ = last_activity_us_.load();
                 user_turn_pending_ = true;
-                if (IsStandbyCommand(text->valuestring)) {
+                if (IsFarewellPhrase(text->valuestring)) {
                     user_standby_requested_ = true;
                     ESP_LOGI(TAG, "User requested standby: %s", text->valuestring);
                 }

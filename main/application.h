@@ -121,7 +121,7 @@ private:
     // 服务端空闲告别 TTS：先正常播完，tts stop 后等播放队列排空再直接待机
     std::atomic<bool> farewell_playing_{false};
     std::atomic<bool> farewell_standby_pending_{false};
-    // 用户本轮明确说了「退下吧/待机」，或服务端回复文本里明确说「退下了」
+    // 用户本轮明确说了告别/待机词，或服务端回复文本里命中同一份告别词表
     std::atomic<bool> user_standby_requested_{false};
     std::atomic<bool> assistant_farewell_text_{false};
     // 本次会话里没有唤醒词、自动接话的次数，超过上限就回待机等唤醒词
