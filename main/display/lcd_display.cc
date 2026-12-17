@@ -459,6 +459,7 @@ SpiLcdDisplay::SpiLcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_h
     port_cfg.timer_period_ms = 5;
     lvgl_port_init(&port_cfg);
 
+    lvgl_port_lock(0);
     ESP_LOGI(TAG, "Adding LCD display");
     const lvgl_port_display_cfg_t display_cfg = {
         .io_handle = panel_io_,
@@ -489,6 +490,7 @@ SpiLcdDisplay::SpiLcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_h
     display_ = lvgl_port_add_disp(&display_cfg);
     if (display_ == nullptr) {
         ESP_LOGE(TAG, "Failed to add display");
+        lvgl_port_unlock();
         return;
     }
 
@@ -518,6 +520,7 @@ SpiLcdDisplay::SpiLcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_h
     ESP_LOGI(TAG,"Initialize fft_input, audio_data, frame_audio_data, spectrum_data");
 
     SetupUI();
+    lvgl_port_unlock();
 }
 
 // RGB LCD实现
