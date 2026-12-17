@@ -23,7 +23,6 @@
 
 #if XIAORUI_FACE
 #include "xiaorui_gifs.h"
-#include "xiaorui_blink_assets.h"
 #include "xiaorui_eye_style.h"
 #include "libs/gif/lv_gif.h"
 #endif
@@ -109,6 +108,10 @@ static constexpr uint8_t kBlinkLightChance = 9;     // 1/9
 static constexpr uint8_t kBlinkLightDepth = 76;
 // 眼睑动画的超时兜底：正常 310ms 就走完，超过这个拍数说明被换脸/图层重建打断了
 static constexpr uint8_t kBlinkGuardTicks = 12;
+// v68-standby：neutral.gif 45 帧 × 40ms = 1.8s；每轮播完后随机停顿 1.2~2.8s
+static constexpr uint32_t kStandbyGifCycleMs = 1800;
+static constexpr uint32_t kStandbyHoldMinMs = 1200;
+static constexpr uint32_t kStandbyHoldSpanMs = 1601;
 
 #if !XIAORUI_FACE
 static void StartArmWave(lv_obj_t* arms, uint32_t per_frame_ms, bool loop = true)
@@ -190,10 +193,6 @@ void LcdDisplay::ApplyAvatarY()
     } else {
         if (emotion_image_ != nullptr) {
             lv_obj_set_y(emotion_image_, avatar_base_y_ + float_y_);
-        }
-        if (standby_image_ != nullptr) {
-            // 眨眼收合时对象高度变小，y 要往下补一半，眼睛中心才不动
-            lv_obj_set_y(standby_image_, avatar_base_y_ + float_y_ + (XIAORUI_FACE_H - standby_clip_h_) / 2);
         }
     }
     if (arms_image_ != nullptr) {
@@ -1228,23 +1227,11 @@ void LcdDisplay::SetupUI() {
     lv_obj_set_pos(emotion_image_, 0, 0);
     lv_obj_set_style_pad_all(emotion_image_, 0, 0);
     lv_obj_set_style_bg_opa(emotion_image_, LV_OPA_TRANSP, 0);
-    // v56：素材原生 240×120，零缩放零 pivot（scale/pivot 是漂移/裁边/残留线的根源，已废）
-    lv_gif_set_src(emotion_image_, xiaorui_gif_dsc("neutral"));
+    // v68-standby：不再创建独立静态大眼素材；开机/联网阶段保持空屏，
+    // 到 Activating 阶段再加载现有 neutral.gif 的首帧并暂停，首次 Idle 恢复循环。
+    // 素材原生 120×120，零缩放零 pivot（scale/pivot 是漂移/裁边/残留线的根源，已废）
     ApplyEyeRecolor();
-    lv_gif_pause(emotion_image_);
-    // v55.1：开机先藏 gif，避免布局前(scale408/未居中)闪一帧大青块；由待机/活跃逻辑决定何时露
     lv_obj_add_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
-    // v55.1：待机专用静态眼（A8、flash 零拷贝）。方块版待机不渲染 gif 的 PSRAM 画布→不炸；
-    // v56：眨眼改为 LVGL anim 对称收合（inner_align CENTER 上下同时裁），全闭剩 6px 横杠
-    standby_image_ = lv_image_create(eye_container_);
-    lv_obj_set_size(standby_image_, XIAORUI_FACE_W, XIAORUI_FACE_H);
-    lv_obj_set_pos(standby_image_, 0, 0);
-    lv_obj_set_style_pad_all(standby_image_, 0, 0);
-    lv_obj_set_style_bg_opa(standby_image_, LV_OPA_TRANSP, 0);
-    lv_image_set_inner_align(standby_image_, LV_IMAGE_ALIGN_CENTER);
-    lv_image_set_src(standby_image_, &xiaorui_blink_open);
-    ApplyEyeRecolor();
-    lv_obj_add_flag(standby_image_, LV_OBJ_FLAG_HIDDEN);
 #if XIAORUI_EYE_STYLE == 2
     // v56 萌眼版：GIF 全天播 → 所有经 Settings 的 flash 写前先停解码、写完恢复
 #endif
@@ -1657,16 +1644,13 @@ void LcdDisplay::LayoutContentBlocks() {
     if (ex < 0) {
         ex = 0;
     }
-    // v57：眼睛层容器统一定位，容器内的 emotion/standby 永远在 (0,0)，
+    // v57：眼睛层容器统一定位，容器内的 emotion 永远在 (0,0)，
     // 不再各自算坐标——表情不会随状态漂移，也不会压到底部状态字
     if (eye_container_ != nullptr) {
         lv_obj_set_pos(eye_container_, ex, avatar_base_y_);
     } else {
         if (emotion_image_ != nullptr) {
             lv_obj_set_pos(emotion_image_, ex, avatar_base_y_);
-        }
-        if (standby_image_ != nullptr) {
-            lv_obj_set_pos(standby_image_, ex, avatar_base_y_);
         }
     }
     // 投影和脸同一个 x、同一起点：剪影图本身已经包含头+身，不需要分别对位
@@ -1866,8 +1850,8 @@ void LcdDisplay::UpdateFaceHiddenForSubtitle() {
         }
     } else {
         lv_obj_clear_flag(eye_container_, LV_OBJ_FLAG_HIDDEN);
-        // 若之前因字幕暂停过 GIF，这里恢复（待机时无 GIF 可恢复，无副作用）
-        if (emotion_image_ != nullptr && !gate_paused_ &&
+        // 若之前因字幕暂停过 GIF，这里恢复；开机静帧/轮间暂停由待机状态机自己控制
+        if (emotion_image_ != nullptr && gif_started_ && !gate_paused_ && !standby_hold_active_ &&
             !lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN)) {
             lv_gif_resume(emotion_image_);
         }
@@ -2015,7 +1999,7 @@ void LcdDisplay::SetWeatherText(const char* text) {
 void LcdDisplay::SetEmotion(const char* emotion) {
 #if XIAORUI_FACE
     // 小瑞模式：原始表情按原版映射显示——聆听 wakeup、回答用服务端 llm.emotion，
-    // 未知名字回落 neutral；待机由 XiaoruiStandbyTick 在开机静态帧后切 neutral.gif 循环。
+    // 未知名字回落 neutral；待机由 XiaoruiStandbyTick 统一管理 neutral.gif 循环。
     DisplayLockGuard lock(this);
     if (emotion_image_ == nullptr) {
         return;
@@ -2030,11 +2014,11 @@ void LcdDisplay::SetEmotion(const char* emotion) {
         ESP_LOGI(TAG, "Xiaorui face: %s (subtitle mode, hidden)", want);
         return;
     }
-    // 只要不是聆听/回答态，就保持待机静态眼，不在这里启动/切换 GIF
+    // 只要不是聆听/回答态，就保持在待机 neutral.gif（静帧/循环由待机 tick 管理）
     {
         DeviceState st = Application::GetInstance().GetDeviceState();
         if (st != kDeviceStateListening && st != kDeviceStateSpeaking) {
-            ESP_LOGI(TAG, "Xiaorui face: %s (idle, 静态帧保持)", want);
+            ESP_LOGI(TAG, "Xiaorui face: %s (idle, kept by standby tick)", want);
             return;
         }
     }
@@ -2046,18 +2030,17 @@ void LcdDisplay::SetEmotion(const char* emotion) {
     }
 #endif
     lv_obj_clear_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
-    if (standby_image_ != nullptr) {
 #if XIAORUI_EYE_STYLE == 1
-        // 待机上可能有眼睑 anim 在跑：先撤干净再藏，避免半闭状态被带进下次待机
-        lv_anim_del(standby_image_, nullptr);
-        standby_anim_active_ = false;
-        standby_double_pending_ = false;
-        ResetStandbyClip();
+    // 切入聆听/说话：清掉待机轮间暂停计时，让表情 GIF 正常播
+    standby_hold_active_ = false;
+    standby_play_elapsed_ms_ = 0;
+    standby_hold_remaining_ms_ = 0;
 #endif
-        lv_obj_add_flag(standby_image_, LV_OBJ_FLAG_HIDDEN);
-    }
     // 原始黑白 GIF 常驻 flash，不做旧染色流程（未知名字由 xiaorui_gif_dsc 回落 neutral）
     lv_gif_set_src(emotion_image_, xiaorui_gif_dsc(want));
+#if XIAORUI_EYE_STYLE == 1
+    current_gif_is_neutral_ = (strcmp(want, "neutral") == 0);
+#endif
     ApplyEyeRecolor();
     if (gate_paused_) {
         lv_gif_pause(emotion_image_);
@@ -2318,10 +2301,6 @@ void LcdDisplay::ApplyEyeRecolor() {
     if (emotion_image_ != nullptr) {
         lv_obj_set_style_image_recolor_opa(emotion_image_, LV_OPA_TRANSP, 0);
     }
-    if (standby_image_ != nullptr) {
-        lv_obj_set_style_image_recolor(standby_image_, lv_color_hex(eye_color_), 0);
-        lv_obj_set_style_image_recolor_opa(standby_image_, LV_OPA_COVER, 0);
-    }
 }
 
 // 顶栏图标/时间/星期 + 底部状态字 跟随界面配色
@@ -2336,179 +2315,107 @@ void LcdDisplay::ApplyEyeColorToBars() {
     }
 }
 
-// v56：待机/活跃显示按眼形版本分流。
-// 方块版(1)：待机=静态睁眼 A8 + LVGL anim 三段眼睑（落90/持70/开150ms，随机间隔、双眨/浅眨），
-//            活跃态=播 GIF；眨眼是对称收合裁剪，全闭剩 6px 横杠，无换帧 tearing。
-// 萌眼版(2)：GIF 常开（眨眼烤在 31 帧循环里）；联网完成前先贴静态帧，躲开开机期 PHY/WiFi 写 flash。
-#if XIAORUI_EYE_STYLE == 1
-// 眼睑高度曲线：t∈[0,310]ms → 对象高度。depth=100 全闭到 6px；<100 浅眨。
-static int32_t StandbyLidHeight(int32_t t, int32_t depth)
-{
-    const int32_t full = XIAORUI_FACE_H;
-    const int32_t min_h = 6;
-    float d;
-    if (t < (int32_t)kBlinkCloseMs) {
-        const float x = (float)t / (float)kBlinkCloseMs;
-        d = x * x;                                   // 落睑加速
-    } else if (t < (int32_t)(kBlinkCloseMs + kBlinkHoldMs)) {
-        d = 1.0f;                                    // 闭合停留
-    } else {
-        float x = (float)(t - (int32_t)kBlinkCloseMs - (int32_t)kBlinkHoldMs) / (float)kBlinkOpenMs;
-        if (x > 1.0f) x = 1.0f;
-        d = 1.0f - x * (2.0f - x);                   // 睁眼减速
-    }
-    const int32_t span = (full - min_h) * depth / 100;
-    return full - (int32_t)(span * d);
-}
-
-void LcdDisplay::StandbyBlinkExec(void* var, int32_t v)
-{
-    auto* obj = static_cast<lv_obj_t*>(var);
-    auto* self = static_cast<LcdDisplay*>(lv_obj_get_user_data(obj));
-    if (self == nullptr) {
-        return;
-    }
-    const int32_t h = StandbyLidHeight(v, self->standby_depth_);
-    self->standby_clip_h_ = h;
-    lv_obj_set_height(obj, h);
-    // v57：在容器里只补高度差的一半，容器本身不上下动 → 眼睛中心恒定
-    if (self->eye_container_ != nullptr) {
-        lv_obj_set_y(obj, (XIAORUI_FACE_H - h) / 2);
-    } else {
-        lv_obj_set_y(obj, self->avatar_base_y_ + self->float_y_ + (XIAORUI_FACE_H - h) / 2);
-    }
-    if (v >= (int32_t)kBlinkTotalMs) {
-        self->standby_anim_active_ = false;
-        self->ResetStandbyClip();
-    }
-}
-
-void LcdDisplay::ResetStandbyClip()
-{
-    standby_clip_h_ = XIAORUI_FACE_H;
-    if (standby_image_ != nullptr) {
-        lv_obj_set_height(standby_image_, XIAORUI_FACE_H);
-        // v57：容器内坐标固定 0；没有容器时才用旧的整屏坐标
-        lv_obj_set_y(standby_image_, eye_container_ != nullptr ? 0 : (avatar_base_y_ + float_y_));
-    }
-}
-
-void LcdDisplay::StartStandbyBlink(int32_t depth)
-{
-    if (standby_image_ == nullptr) {
-        return;
-    }
-    lv_anim_del(standby_image_, nullptr);
-    standby_depth_ = depth;
-    lv_obj_set_user_data(standby_image_, this);
-    standby_anim_active_ = true;
-    blink_guard_ = 0;
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, standby_image_);
-    lv_anim_set_exec_cb(&a, StandbyBlinkExec);
-    lv_anim_set_values(&a, 0, (int32_t)kBlinkTotalMs);
-    lv_anim_set_duration(&a, kBlinkTotalMs);
-    lv_anim_start(&a);
-}
-
+// v68-standby：待机与开机静帧共用现有 neutral.gif（不再有独立静态大眼素材）。
+// 方块版(1)：开机到 Activating 才加载 neutral.gif 并解出首帧后暂停；首次 Idle 进入原速循环，
+//            每轮 1.8s 结束后随机暂停 1.2~2.8s 再重播；聆听/说话实时切换到对应表情 GIF。
 void LcdDisplay::XiaoruiStandbyTick(int state) {
     if (emotion_image_ == nullptr) {
         return;
     }
     // v63：字幕模式（文字聊天）整块表情区隐藏，不跑待机眨眼也不跑 GIF 解码
-    if (subtitle_enabled_ || emotion_image_ == nullptr) {
+    if (subtitle_enabled_) {
         return;
     }
     const bool active = (state == kDeviceStateListening || state == kDeviceStateSpeaking);
-    // feature/standby-emoji：开机先静态帧，首次进入 Idle（联网/激活完成）后待机改用
-    // neutral.gif 常驻循环；之后所有非活跃态都显示 neutral.gif，聆听/说话显示对应表情。
+
+    // 首次进入 Idle 之前：不播放 GIF。到 Activating（联网完成后）再加载现有 neutral.gif，
+    // 让解码器只渲染首帧，约 60ms 后用一次性定时器暂停；之后到首次 Idle 都保持静帧。
     if (!gif_started_) {
-        if (state == kDeviceStateIdle) {
-            gif_started_ = true;
-            standby_ = false;   // 强制下面走一次「切待机 GIF」
-        } else {
-            // 开机/联网/激活前：沿用静态大眼 + LVGL 眨眼，避开启动期 flash 写
-            if (standby_image_ != nullptr && lv_obj_has_flag(standby_image_, LV_OBJ_FLAG_HIDDEN)) {
-                lv_obj_clear_flag(standby_image_, LV_OBJ_FLAG_HIDDEN);
-                lv_image_set_src(standby_image_, &xiaorui_blink_open);
-                ResetStandbyClip();
+        if (state != kDeviceStateIdle) {
+            if (!current_gif_is_neutral_ && state == kDeviceStateActivating) {
+                lv_obj_clear_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
+                lv_gif_set_src(emotion_image_, xiaorui_gif_dsc("neutral"));
+                current_gif_is_neutral_ = true;
                 ApplyEyeRecolor();
-            }
-            if (emotion_image_ != nullptr && !lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN)) {
-                lv_gif_pause(emotion_image_);
-                lv_obj_add_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
-            }
-            if (standby_anim_active_) {
-                if (++blink_guard_ > kBlinkGuardTicks) {
-                    lv_anim_del(standby_image_, nullptr);
-                    standby_anim_active_ = false;
-                    ResetStandbyClip();
-                    blink_guard_ = 0;
-                }
-                return;
-            }
-            blink_guard_ = 0;
-            if (standby_double_pending_) {
-                standby_double_pending_ = false;
-                StartStandbyBlink(kBlinkSecondDepth);
-                return;
-            }
-            if (blink_wait_ms_ <= 100) {
-                blink_wait_ms_ = 3000 + esp_random() % 4000;
-                standby_double_pending_ = (esp_random() % kBlinkDoubleChance) == 0;
-                StartStandbyBlink((esp_random() % kBlinkLightChance) == 0 ? kBlinkLightDepth : 100);
-            } else {
-                blink_wait_ms_ -= 100;
+                lv_timer_t* pause_timer = lv_timer_create([](lv_timer_t* t) {
+                    auto* self = static_cast<LcdDisplay*>(lv_timer_get_user_data(t));
+                    if (self == nullptr || self->emotion_image_ == nullptr || self->gif_started_) {
+                        return;
+                    }
+                    lv_gif_pause(self->emotion_image_);
+                    ESP_LOGI(TAG, "Standby emoji: boot neutral static frame (paused)");
+                }, 60, this);
+                lv_timer_set_repeat_count(pause_timer, 1);
             }
             return;
         }
+        gif_started_ = true;
+        standby_ = false;   // 强制下面走一次「进入待机 neutral.gif」
     }
 
     if (!active) {
         if (!standby_) {
             standby_ = true;
-            lv_anim_del(standby_image_, nullptr);
-            standby_anim_active_ = false;
-            standby_double_pending_ = false;
-            ResetStandbyClip();
-            if (standby_image_ != nullptr) {
-                lv_obj_add_flag(standby_image_, LV_OBJ_FLAG_HIDDEN);
-            }
             lv_obj_clear_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
-            lv_gif_set_src(emotion_image_, xiaorui_gif_dsc("neutral"));
+            if (!current_gif_is_neutral_) {
+                lv_gif_set_src(emotion_image_, xiaorui_gif_dsc("neutral"));
+                current_gif_is_neutral_ = true;
+            }
             ApplyEyeRecolor();
+            standby_play_elapsed_ms_ = 0;
+            standby_hold_remaining_ms_ = 0;
+            standby_hold_active_ = false;
             if (gate_paused_) {
                 lv_gif_pause(emotion_image_);
             } else {
                 lv_gif_restart(emotion_image_);
             }
             ESP_LOGI(TAG, "Standby emoji: neutral.gif loop");
-        } else if (lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN) ||
-                   (standby_image_ != nullptr && !lv_obj_has_flag(standby_image_, LV_OBJ_FLAG_HIDDEN))) {
-            // 幂等兜底：待机始终保持 neutral.gif
-            if (standby_image_ != nullptr) {
-                lv_obj_add_flag(standby_image_, LV_OBJ_FLAG_HIDDEN);
+        } else if (lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN)) {
+            // 幂等兜底：待机始终保持 neutral.gif 可见
+            if (!current_gif_is_neutral_) {
+                lv_gif_set_src(emotion_image_, xiaorui_gif_dsc("neutral"));
+                current_gif_is_neutral_ = true;
             }
             lv_obj_clear_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
-            lv_gif_set_src(emotion_image_, xiaorui_gif_dsc("neutral"));
             ApplyEyeRecolor();
+            standby_play_elapsed_ms_ = 0;
+            standby_hold_remaining_ms_ = 0;
+            standby_hold_active_ = false;
             if (gate_paused_) {
                 lv_gif_pause(emotion_image_);
             } else {
                 lv_gif_restart(emotion_image_);
             }
         } else if (!gate_paused_) {
-            lv_gif_resume(emotion_image_);
+            // 待机循环计时：正常播 1.8s → 随机暂停 1.2~2.8s → 从头重播
+            if (standby_hold_active_) {
+                if (standby_hold_remaining_ms_ > 100) {
+                    standby_hold_remaining_ms_ -= 100;
+                } else {
+                    standby_hold_remaining_ms_ = 0;
+                    standby_hold_active_ = false;
+                    standby_play_elapsed_ms_ = 0;
+                    lv_gif_restart(emotion_image_);
+                }
+            } else {
+                standby_play_elapsed_ms_ += 100;
+                if (standby_play_elapsed_ms_ >= kStandbyGifCycleMs) {
+                    lv_gif_pause(emotion_image_);
+                    standby_hold_active_ = true;
+                    standby_hold_remaining_ms_ = kStandbyHoldMinMs + (esp_random() % kStandbyHoldSpanMs);
+                }
+            }
         }
     } else {
         if (standby_) {
             standby_ = false;
-            if (standby_image_ != nullptr) {
-                lv_obj_add_flag(standby_image_, LV_OBJ_FLAG_HIDDEN);
-            }
+            standby_hold_active_ = false;
+            standby_play_elapsed_ms_ = 0;
+            standby_hold_remaining_ms_ = 0;
             lv_obj_clear_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
             lv_gif_set_src(emotion_image_, xiaorui_gif_dsc(xiaorui_emotion_.c_str()));
+            current_gif_is_neutral_ = (xiaorui_emotion_ == "neutral");
             ApplyEyeRecolor();
             if (gate_paused_) {
                 lv_gif_pause(emotion_image_);
@@ -2521,41 +2428,12 @@ void LcdDisplay::XiaoruiStandbyTick(int state) {
     }
 }
 
-#else
-void LcdDisplay::XiaoruiStandbyTick(int state) {
-    if (emotion_image_ == nullptr) {
-        return;
-    }
-    if (gif_started_) {
-        return;   // GIF 常开，换表情由 SetEmotion 负责
-    }
-    if (state == kDeviceStateIdle) {
-        // 首次进入待机 = 联网/激活/PHY 写 flash 都已完成，从这里起 GIF 常开
-        gif_started_ = true;
-        standby_ = false;
-        lv_obj_add_flag(standby_image_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_clear_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
-        lv_gif_set_src(emotion_image_, xiaorui_gif_dsc(xiaorui_emotion_.c_str()));
-        ApplyEyeRecolor();
-        lv_gif_restart(emotion_image_);
-        ESP_LOGI(TAG, "Echo eyes: gif loop started");
-    } else if (!standby_) {
-        standby_ = true;
-        lv_gif_pause(emotion_image_);
-        lv_obj_add_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_clear_flag(standby_image_, LV_OBJ_FLAG_HIDDEN);
-        lv_image_set_src(standby_image_, &xiaorui_blink_open);
-        ApplyEyeRecolor();
-    }
-}
-
-#endif
 
 // v68-standby：方块版/萌眼版共用 flash 写闸门（写前停 GIF 解码，写完恢复）
 void LcdDisplay::GatePauseGif()
 {
     DisplayLockGuard lock(this);
-    if (emotion_image_ != nullptr && gif_started_ &&
+    if (emotion_image_ != nullptr && gif_started_ && !gate_paused_ && !standby_hold_active_ &&
         !lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN) &&
         (eye_container_ == nullptr || !lv_obj_has_flag(eye_container_, LV_OBJ_FLAG_HIDDEN))) {
         lv_gif_pause(emotion_image_);
@@ -2568,7 +2446,8 @@ void LcdDisplay::GateResumeGif()
     DisplayLockGuard lock(this);
     if (gate_paused_) {
         gate_paused_ = false;
-        if (emotion_image_ != nullptr && !lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN) &&
+        if (emotion_image_ != nullptr && !standby_hold_active_ &&
+            !lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN) &&
             (eye_container_ == nullptr || !lv_obj_has_flag(eye_container_, LV_OBJ_FLAG_HIDDEN))) {
             lv_gif_resume(emotion_image_);
         }

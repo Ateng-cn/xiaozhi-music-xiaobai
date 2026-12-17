@@ -74,8 +74,6 @@ protected:
     // 换帧/眨眼/过渡都只在这个容器内部重绘，外层底图和旧帧不会被带出来
     lv_obj_t* eye_container_ = nullptr;
     lv_obj_t* emotion_image_ = nullptr;
-    // v55.1：开机/联网完成前的静态眼（A8 flash）；v68-standby 待机后续用 emotion_image_ 的 neutral.gif
-    lv_obj_t* standby_image_ = nullptr;
     // 表情补丁层：底图永远是 neutral，切表情只换这块差异图（见 emoji_asset_t）
     lv_obj_t* patch_image_ = nullptr;
     // 投影：整只小人的模糊剪影，A8 + recolor 黑，垫在最底层
@@ -99,18 +97,15 @@ protected:
     // 小瑞定制：字幕开关（默认关）与界面配色（默认青），均存 NVS "display"
     bool subtitle_enabled_ = false;
     uint32_t eye_color_ = 0x00E5FF;
-    // v55 待机：静态帧停 GIF 解码（false=尚未进入待机，首拍初始化）
+    // v68-standby：开机静帧/待机循环共用同一张 neutral.gif（不再有独立静态大眼素材）
     bool standby_ = false;
-    uint8_t blink_stage_ = 0;
-    uint32_t blink_wait_ms_ = 2500;
-    // v56 方块版：待机眼睑 = LVGL anim 对称收合（落90/持70/开150ms），全闭剩 6px 横杠
-    int32_t standby_clip_h_ = 120;
-    int32_t standby_depth_ = 100;
-    bool standby_anim_active_ = false;
-    bool standby_double_pending_ = false;
-    // v56 萌眼版 / v68-standby 方块版：联网完成前先用静态帧躲开开机期 flash 写；之后 GIF 常开
     bool gif_started_ = false;
     bool gate_paused_ = false;
+    bool current_gif_is_neutral_ = false;
+    // 待机 GIF 每轮 1.8s；轮间随机暂停 1.2~2.8s，更接近人的停顿节奏
+    uint32_t standby_play_elapsed_ms_ = 0;
+    uint32_t standby_hold_remaining_ms_ = 0;
+    bool standby_hold_active_ = false;
     // 当前小瑞表情名
     std::string xiaorui_emotion_ = "neutral";
     lv_obj_t* mouth_image_ = nullptr;
@@ -238,10 +233,6 @@ public:
     void UpdateFaceHiddenForSubtitle();
     // v64：回待机/新对话时自动退出文字聊天，切回表情模式
     void ResetTextChatToFaceMode();
-    // v56 方块版待机眼睑动画
-    void StartStandbyBlink(int32_t depth);
-    static void StandbyBlinkExec(void* var, int32_t v);
-    void ResetStandbyClip();
     // v56 萌眼版 / v68-standby：flash 写闸门（写前停 GIF 解码，写后恢复）
     void GatePauseGif();
     void GateResumeGif();
