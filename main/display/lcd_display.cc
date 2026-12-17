@@ -433,8 +433,8 @@ SpiLcdDisplay::SpiLcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_h
                            DisplayFonts fonts)
     : LcdDisplay(panel_io, panel, fonts, width, height) {
 
-    // draw white
-    std::vector<uint16_t> buffer(width_, 0xFFFF);
+    // draw black：启动/重启先铺黑，避免面板打开瞬间闪白
+    std::vector<uint16_t> buffer(width_, 0x0000);
     for (int y = 0; y < height_; y++) {
         esp_lcd_panel_draw_bitmap(panel_, 0, y, width_, y + 1, buffer.data());
     }
@@ -527,8 +527,8 @@ RgbLcdDisplay::RgbLcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel_h
                            DisplayFonts fonts)
     : LcdDisplay(panel_io, panel, fonts, width, height) {
 
-    // draw white
-    std::vector<uint16_t> buffer(width_, 0xFFFF);
+    // draw black：启动/重启先铺黑，避免面板打开瞬间闪白
+    std::vector<uint16_t> buffer(width_, 0x0000);
     for (int y = 0; y < height_; y++) {
         esp_lcd_panel_draw_bitmap(panel_, 0, y, width_, y + 1, buffer.data());
     }
@@ -1227,11 +1227,21 @@ void LcdDisplay::SetupUI() {
     lv_obj_set_pos(emotion_image_, 0, 0);
     lv_obj_set_style_pad_all(emotion_image_, 0, 0);
     lv_obj_set_style_bg_opa(emotion_image_, LV_OPA_TRANSP, 0);
-    // v68-standby：不再创建独立静态大眼素材；开机/联网阶段保持空屏，
-    // 到 Activating 阶段再加载现有 neutral.gif 的首帧并暂停，首次 Idle 恢复循环。
-    // 素材原生 120×120，零缩放零 pivot（scale/pivot 是漂移/裁边/残留线的根源，已废）
+    // v68-standby：不再创建独立静态大眼素材；UI 初始化（WiFi 启动前）就加载
+    // 现有 neutral.gif，解出首帧后约 60ms 暂停作为开机/联网前静帧，首次 Idle 再恢复循环。
+    // 只读一帧后停表，不会在启动期持续解码；素材原生 120×120，零缩放零 pivot。
+    lv_gif_set_src(emotion_image_, xiaorui_gif_dsc("neutral"));
+    current_gif_is_neutral_ = true;
     ApplyEyeRecolor();
-    lv_obj_add_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
+    lv_timer_t* boot_pause_timer = lv_timer_create([](lv_timer_t* t) {
+        auto* self = static_cast<LcdDisplay*>(lv_timer_get_user_data(t));
+        if (self == nullptr || self->emotion_image_ == nullptr || self->gif_started_) {
+            return;
+        }
+        lv_gif_pause(self->emotion_image_);
+        ESP_LOGI(TAG, "Standby emoji: boot neutral static frame (paused)");
+    }, 60, this);
+    lv_timer_set_repeat_count(boot_pause_timer, 1);
 #if XIAORUI_EYE_STYLE == 2
     // v56 萌眼版：GIF 全天播 → 所有经 Settings 的 flash 写前先停解码、写完恢复
 #endif
@@ -2328,25 +2338,9 @@ void LcdDisplay::XiaoruiStandbyTick(int state) {
     }
     const bool active = (state == kDeviceStateListening || state == kDeviceStateSpeaking);
 
-    // 首次进入 Idle 之前：不播放 GIF。到 Activating（联网完成后）再加载现有 neutral.gif，
-    // 让解码器只渲染首帧，约 60ms 后用一次性定时器暂停；之后到首次 Idle 都保持静帧。
+    // 首次进入 Idle 之前保持 neutral.gif 静帧；配网等非活跃状态同样显示这张静帧。
     if (!gif_started_) {
         if (state != kDeviceStateIdle) {
-            if (!current_gif_is_neutral_ && state == kDeviceStateActivating) {
-                lv_obj_clear_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
-                lv_gif_set_src(emotion_image_, xiaorui_gif_dsc("neutral"));
-                current_gif_is_neutral_ = true;
-                ApplyEyeRecolor();
-                lv_timer_t* pause_timer = lv_timer_create([](lv_timer_t* t) {
-                    auto* self = static_cast<LcdDisplay*>(lv_timer_get_user_data(t));
-                    if (self == nullptr || self->emotion_image_ == nullptr || self->gif_started_) {
-                        return;
-                    }
-                    lv_gif_pause(self->emotion_image_);
-                    ESP_LOGI(TAG, "Standby emoji: boot neutral static frame (paused)");
-                }, 60, this);
-                lv_timer_set_repeat_count(pause_timer, 1);
-            }
             return;
         }
         gif_started_ = true;
