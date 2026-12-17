@@ -38,7 +38,7 @@
 
 #define TAG "LcdDisplay"
 
-#if XIAORUI_FACE && XIAORUI_EYE_STYLE == 2
+#if XIAORUI_FACE
 // flash 写闸门只服务当前这块屏；SetupUI 里注册进 Settings 的 RunNvsWrite
 static LcdDisplay* s_gate_display = nullptr;
 #endif
@@ -1247,10 +1247,11 @@ void LcdDisplay::SetupUI() {
     lv_obj_add_flag(standby_image_, LV_OBJ_FLAG_HIDDEN);
 #if XIAORUI_EYE_STYLE == 2
     // v56 萌眼版：GIF 全天播 → 所有经 Settings 的 flash 写前先停解码、写完恢复
+#endif
+    // v68-standby：待机也常驻 neutral.gif，方块版同样挂 flash 写闸门
     s_gate_display = this;
     SetFlashWriteGate([]() { if (s_gate_display) s_gate_display->GatePauseGif(); },
                       []() { if (s_gate_display) s_gate_display->GateResumeGif(); });
-#endif
 #else
     // 投影：整只小人的模糊剪影垫在最底层。脸长到 162 几平顶满屏之后，
     // 没它小人就是一张贴在科技底上的纸——投影是「浮出屏幕」最便宜的纵深线索
@@ -1866,7 +1867,8 @@ void LcdDisplay::UpdateFaceHiddenForSubtitle() {
     } else {
         lv_obj_clear_flag(eye_container_, LV_OBJ_FLAG_HIDDEN);
         // 若之前因字幕暂停过 GIF，这里恢复（待机时无 GIF 可恢复，无副作用）
-        if (emotion_image_ != nullptr && !lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN)) {
+        if (emotion_image_ != nullptr && !gate_paused_ &&
+            !lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN)) {
             lv_gif_resume(emotion_image_);
         }
     }
@@ -2013,7 +2015,7 @@ void LcdDisplay::SetWeatherText(const char* text) {
 void LcdDisplay::SetEmotion(const char* emotion) {
 #if XIAORUI_FACE
     // 小瑞模式：原始表情按原版映射显示——聆听 wakeup、回答用服务端 llm.emotion，
-    // 未知名字回落 neutral；待机仍然由 XiaoruiStandbyTick 显示方块大眼静态帧。
+    // 未知名字回落 neutral；待机由 XiaoruiStandbyTick 在开机静态帧后切 neutral.gif 循环。
     DisplayLockGuard lock(this);
     if (emotion_image_ == nullptr) {
         return;
@@ -2057,7 +2059,11 @@ void LcdDisplay::SetEmotion(const char* emotion) {
     // 原始黑白 GIF 常驻 flash，不做旧染色流程（未知名字由 xiaorui_gif_dsc 回落 neutral）
     lv_gif_set_src(emotion_image_, xiaorui_gif_dsc(want));
     ApplyEyeRecolor();
-    lv_gif_restart(emotion_image_);
+    if (gate_paused_) {
+        lv_gif_pause(emotion_image_);
+    } else {
+        lv_gif_restart(emotion_image_);
+    }
     standby_ = false;
     LayoutContentBlocks();
     ESP_LOGI(TAG, "Xiaorui face: %s", want);
@@ -2411,70 +2417,110 @@ void LcdDisplay::XiaoruiStandbyTick(int state) {
         return;
     }
     // v63：字幕模式（文字聊天）整块表情区隐藏，不跑待机眨眼也不跑 GIF 解码
-    if (subtitle_enabled_) {
+    if (subtitle_enabled_ || emotion_image_ == nullptr) {
         return;
     }
-    // v57：只有「聆听/说话」才用 GIF，其余一律静态眼。
-    // 原来只把 Idle/Starting 算待机，Unknown/Configuring/Connecting/Activating 这些中间态
-    // 两条路都不走 → 屏幕上什么都没有，就是实拍里「待机整段全黑」的那十几秒
     const bool active = (state == kDeviceStateListening || state == kDeviceStateSpeaking);
-    const bool idle = !active;
-    if (idle) {
-        if (!standby_) {
-            standby_ = true;
-            blink_wait_ms_ = 2500 + esp_random() % 3000;
-        }
-        // v57：幂等兜底。不管中间谁把静态帧藏了，每次 tick 都拉回来——
-        // 静态帧路线最怕「取不到图就一片黑」，露不露不能只靠一次性的状态跳变
-        if (standby_image_ != nullptr && lv_obj_has_flag(standby_image_, LV_OBJ_FLAG_HIDDEN)) {
-            lv_obj_clear_flag(standby_image_, LV_OBJ_FLAG_HIDDEN);
-            lv_image_set_src(standby_image_, &xiaorui_blink_open);
-            ResetStandbyClip();
-            ApplyEyeRecolor();
-        }
-        if (emotion_image_ != nullptr && !lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN)) {
-            lv_gif_pause(emotion_image_);
-            lv_obj_add_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
-        }
-        if (standby_anim_active_) {
-            // anim 被外力干掉时兜底复位，否则这张脸再也不眨
-            if (++blink_guard_ > kBlinkGuardTicks) {
-                lv_anim_del(standby_image_, nullptr);
-                standby_anim_active_ = false;
+    // feature/standby-emoji：开机先静态帧，首次进入 Idle（联网/激活完成）后待机改用
+    // neutral.gif 常驻循环；之后所有非活跃态都显示 neutral.gif，聆听/说话显示对应表情。
+    if (!gif_started_) {
+        if (state == kDeviceStateIdle) {
+            gif_started_ = true;
+            standby_ = false;   // 强制下面走一次「切待机 GIF」
+        } else {
+            // 开机/联网/激活前：沿用静态大眼 + LVGL 眨眼，避开启动期 flash 写
+            if (standby_image_ != nullptr && lv_obj_has_flag(standby_image_, LV_OBJ_FLAG_HIDDEN)) {
+                lv_obj_clear_flag(standby_image_, LV_OBJ_FLAG_HIDDEN);
+                lv_image_set_src(standby_image_, &xiaorui_blink_open);
                 ResetStandbyClip();
-                blink_guard_ = 0;
+                ApplyEyeRecolor();
+            }
+            if (emotion_image_ != nullptr && !lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN)) {
+                lv_gif_pause(emotion_image_);
+                lv_obj_add_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
+            }
+            if (standby_anim_active_) {
+                if (++blink_guard_ > kBlinkGuardTicks) {
+                    lv_anim_del(standby_image_, nullptr);
+                    standby_anim_active_ = false;
+                    ResetStandbyClip();
+                    blink_guard_ = 0;
+                }
+                return;
+            }
+            blink_guard_ = 0;
+            if (standby_double_pending_) {
+                standby_double_pending_ = false;
+                StartStandbyBlink(kBlinkSecondDepth);
+                return;
+            }
+            if (blink_wait_ms_ <= 100) {
+                blink_wait_ms_ = 3000 + esp_random() % 4000;
+                standby_double_pending_ = (esp_random() % kBlinkDoubleChance) == 0;
+                StartStandbyBlink((esp_random() % kBlinkLightChance) == 0 ? kBlinkLightDepth : 100);
+            } else {
+                blink_wait_ms_ -= 100;
             }
             return;
         }
-        blink_guard_ = 0;
-        if (standby_double_pending_) {
+    }
+
+    if (!active) {
+        if (!standby_) {
+            standby_ = true;
+            lv_anim_del(standby_image_, nullptr);
+            standby_anim_active_ = false;
             standby_double_pending_ = false;
-            StartStandbyBlink(kBlinkSecondDepth);
-            return;
+            ResetStandbyClip();
+            if (standby_image_ != nullptr) {
+                lv_obj_add_flag(standby_image_, LV_OBJ_FLAG_HIDDEN);
+            }
+            lv_obj_clear_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
+            lv_gif_set_src(emotion_image_, xiaorui_gif_dsc("neutral"));
+            ApplyEyeRecolor();
+            if (gate_paused_) {
+                lv_gif_pause(emotion_image_);
+            } else {
+                lv_gif_restart(emotion_image_);
+            }
+            ESP_LOGI(TAG, "Standby emoji: neutral.gif loop");
+        } else if (lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN) ||
+                   (standby_image_ != nullptr && !lv_obj_has_flag(standby_image_, LV_OBJ_FLAG_HIDDEN))) {
+            // 幂等兜底：待机始终保持 neutral.gif
+            if (standby_image_ != nullptr) {
+                lv_obj_add_flag(standby_image_, LV_OBJ_FLAG_HIDDEN);
+            }
+            lv_obj_clear_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
+            lv_gif_set_src(emotion_image_, xiaorui_gif_dsc("neutral"));
+            ApplyEyeRecolor();
+            if (gate_paused_) {
+                lv_gif_pause(emotion_image_);
+            } else {
+                lv_gif_restart(emotion_image_);
+            }
+        } else if (!gate_paused_) {
+            lv_gif_resume(emotion_image_);
         }
-        if (blink_wait_ms_ <= 100) {
-            blink_wait_ms_ = 3000 + esp_random() % 4000;
-            standby_double_pending_ = (esp_random() % kBlinkDoubleChance) == 0;
-            StartStandbyBlink((esp_random() % kBlinkLightChance) == 0 ? kBlinkLightDepth : 100);
-        } else {
-            blink_wait_ms_ -= 100;
+    } else {
+        if (standby_) {
+            standby_ = false;
+            if (standby_image_ != nullptr) {
+                lv_obj_add_flag(standby_image_, LV_OBJ_FLAG_HIDDEN);
+            }
+            lv_obj_clear_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
+            lv_gif_set_src(emotion_image_, xiaorui_gif_dsc(xiaorui_emotion_.c_str()));
+            ApplyEyeRecolor();
+            if (gate_paused_) {
+                lv_gif_pause(emotion_image_);
+            } else {
+                lv_gif_restart(emotion_image_);
+            }
+        } else if (!gate_paused_ && !lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN)) {
+            lv_gif_resume(emotion_image_);
         }
-    } else if (standby_) {
-        standby_ = false;
-        lv_anim_del(standby_image_, nullptr);
-        standby_anim_active_ = false;
-        standby_double_pending_ = false;
-        ResetStandbyClip();
-        lv_obj_add_flag(standby_image_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_clear_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
-        lv_gif_set_src(emotion_image_, xiaorui_gif_dsc(xiaorui_emotion_.c_str()));
-        ApplyEyeRecolor();
-        lv_gif_restart(emotion_image_);
-    } else if (emotion_image_ != nullptr && !lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN)) {
-        // 字幕关闭后兜底：确保活跃态 GIF 定时器在跑（暂停态 resume 无副作用）
-        lv_gif_resume(emotion_image_);
     }
 }
+
 #else
 void LcdDisplay::XiaoruiStandbyTick(int state) {
     if (emotion_image_ == nullptr) {
@@ -2503,11 +2549,15 @@ void LcdDisplay::XiaoruiStandbyTick(int state) {
     }
 }
 
+#endif
+
+// v68-standby：方块版/萌眼版共用 flash 写闸门（写前停 GIF 解码，写完恢复）
 void LcdDisplay::GatePauseGif()
 {
     DisplayLockGuard lock(this);
     if (emotion_image_ != nullptr && gif_started_ &&
-        !lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN)) {
+        !lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN) &&
+        (eye_container_ == nullptr || !lv_obj_has_flag(eye_container_, LV_OBJ_FLAG_HIDDEN))) {
         lv_gif_pause(emotion_image_);
         gate_paused_ = true;
     }
@@ -2518,12 +2568,12 @@ void LcdDisplay::GateResumeGif()
     DisplayLockGuard lock(this);
     if (gate_paused_) {
         gate_paused_ = false;
-        if (emotion_image_ != nullptr && !lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN)) {
+        if (emotion_image_ != nullptr && !lv_obj_has_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN) &&
+            (eye_container_ == nullptr || !lv_obj_has_flag(eye_container_, LV_OBJ_FLAG_HIDDEN))) {
             lv_gif_resume(emotion_image_);
         }
     }
 }
-#endif
 #endif  // XIAORUI_FACE
 
 void LcdDisplay::SetIcon(const char* icon) {

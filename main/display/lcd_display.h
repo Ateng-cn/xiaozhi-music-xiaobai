@@ -74,7 +74,7 @@ protected:
     // 换帧/眨眼/过渡都只在这个容器内部重绘，外层底图和旧帧不会被带出来
     lv_obj_t* eye_container_ = nullptr;
     lv_obj_t* emotion_image_ = nullptr;
-    // v55.1：待机专用静态眼（A8 flash），待机眨眼看它，活跃才用 emotion_image_ 的 gif
+    // v55.1：开机/联网完成前的静态眼（A8 flash）；v68-standby 待机后续用 emotion_image_ 的 neutral.gif
     lv_obj_t* standby_image_ = nullptr;
     // 表情补丁层：底图永远是 neutral，切表情只换这块差异图（见 emoji_asset_t）
     lv_obj_t* patch_image_ = nullptr;
@@ -108,7 +108,7 @@ protected:
     int32_t standby_depth_ = 100;
     bool standby_anim_active_ = false;
     bool standby_double_pending_ = false;
-    // v56 萌眼版：GIF 常开（眨眼烤在循环里）；联网完成前先用静态帧躲开开机期 flash 写
+    // v56 萌眼版 / v68-standby 方块版：联网完成前先用静态帧躲开开机期 flash 写；之后 GIF 常开
     bool gif_started_ = false;
     bool gate_paused_ = false;
     // 当前小瑞表情名
@@ -242,7 +242,7 @@ public:
     void StartStandbyBlink(int32_t depth);
     static void StandbyBlinkExec(void* var, int32_t v);
     void ResetStandbyClip();
-    // v56 萌眼版：flash 写闸门（写前停 GIF 解码，写后恢复）
+    // v56 萌眼版 / v68-standby：flash 写闸门（写前停 GIF 解码，写后恢复）
     void GatePauseGif();
     void GateResumeGif();
     void ApplyEyeRecolor();
