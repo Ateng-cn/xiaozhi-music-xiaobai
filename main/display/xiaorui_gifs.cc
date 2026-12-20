@@ -49,112 +49,112 @@ extern const uint8_t _binary_winking_gif_start[];
 extern const uint8_t _binary_winking_gif_end[];
 
 static lv_image_dsc_t dsc_angry = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_confident = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_confused = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_cool = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_crying = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_delicious = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_embarrassed = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_funny = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_happy = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_kissy = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_laughing = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_loving = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_neutral = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_relaxed = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_sad = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_shocked = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_silly = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_sleepy = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_surprised = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_thinking = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_wakeup = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };
 static lv_image_dsc_t dsc_winking = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 120, .h = 120 },
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW, .flags = 0, .w = 160, .h = 160 },
     .data_size = 0,
     .data = nullptr,
 };

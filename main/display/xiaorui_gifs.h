@@ -3,9 +3,9 @@
 #include "lvgl.h"
 
 #define XIAORUI_FACE_W 240
-#define XIAORUI_FACE_H 120
+#define XIAORUI_FACE_H 160
 
-// 小瑞原生表情 GIF（22 张，120×120，40ms/帧循环，白眼睛黑底，原样嵌入不重采样）
+// 小瑞原生表情 GIF（22 张，由 120×120 原生素材 Lanczos 放大到 160×160 重编码，40ms/帧循环，白眼睛黑底，原样嵌入不重采样）
 // 用法：lv_gif_set_src(obj, xiaorui_gif_dsc_colored("happy", eye_rgb));
 
 #ifdef __cplusplus

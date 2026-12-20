@@ -770,7 +770,7 @@ void Application::Start()
     has_server_time_ = ota.HasServerTime();
     if (protocol_started)
     {
-        display->ShowNotification("小白定制版");
+        // 开机不显示“小白定制版”字样（2026-12-20 需求）
         display->SetChatMessage("system", "");
         // Play the success sound to indicate the device is ready
         audio_service_.PlaySound(Lang::Sounds::P3_SUCCESS);

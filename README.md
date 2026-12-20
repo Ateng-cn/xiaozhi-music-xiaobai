@@ -4,11 +4,12 @@
 
 本仓库是面向 **星智 Cube 1.54 (WiFi)**（`xingzhi-cube-1.54tft-wifi`，ESP32-S3-N16R8，240×240 TFT）的定制固件存档，基于上游 [geek-alpha/xiaozhi-esp32-music](https://github.com/geek-alpha/xiaozhi-esp32-music)（上游提交 `6003544`）二次开发，保留原项目 MIT 许可证。
 
-发布版本：**v1.0.0**（固件内部版本沿用上游基线 `2.0.39`，OTA 已关闭；开机画面显示“小白定制版”）。
+发布版本：**v1.0.1**（固件内部版本沿用上游基线 `2.0.39`，OTA 已关闭）。
 
 ## 主要功能
 
-- **小白显示形态**：待机大眼 + 顶栏状态显示；开机显示“小白定制版”。
+- **小白显示形态**：待机大眼 + 顶栏状态显示；待机表情 GIF 放大到 160×160（面部容器 240×160 居中），底部状态文字完整显示；联网启动不再弹出通知字样。
+- **待机表情循环**：启动先显示 `neutral` 首帧静帧，联网进入待机后循环播放 `neutral.gif`（每轮之间随机停顿 1.2–2.8 s）。
 - **22 张原始彩色表情 GIF**：待命、聆听、说话使用完整表情映射；聆听使用 `wakeup`，回答优先使用服务端下发的 `llm.emotion`，缺省回落 `neutral`。
 - **表情模式 / 文字聊天模式**：默认表情模式、无字幕；通过 `self.screen.set_chat_mode` 切换文字聊天并显示字幕，返回待机后自动切回表情模式。
 - **五色界面配色**：待机大眼、顶栏、底部状态文字支持白 / 淡蓝 / 青 / 绿 / 琥珀，并支持 `#RRGGBB` 自定义；通过 `self.screen.set_ui_color` 设置。表情 GIF 不参与染色。
@@ -77,15 +78,15 @@ idf.py -p COM5 app-flash monitor
 或直接烧写 Release 提供的 app 镜像到 `0x100000`：
 
 ```bash
-esptool.py --chip esp32s3 --port COM5 --baud 460800 write_flash 0x100000 xiaobai-v1.0.0-app@0x100000.bin
+esptool.py --chip esp32s3 --port COM5 --baud 460800 write_flash 0x100000 xiaobai-v1.0.1-app@0x100000.bin
 ```
 
 > 不要整片烧写 `0x0`，否则会清除设备 NVS 配网信息。
 
 ## 版本与发布
 
-- Release 标签：`v1.0.0`
-- Release 附件：`xiaobai-v1.0.0-app@0x100000.bin`
+- Release 标签：`v1.0.1`
+- Release 附件：`xiaobai-v1.0.1-app@0x100000.bin`
 - 固件内部版本：沿用上游基线 `2.0.39`；OTA 已关闭
 
 ## 上游来源与许可
